@@ -22,8 +22,28 @@ function ReplayPage({
   }
 
   const currentState = replay.timeline[replayStep];
+  const isRealReplay = replay.mode === "real";
 
   const replayMessages = {
+    healthy: [
+      {
+        title: "HEALTHY",
+        description: "All monitored system indicators are within normal ranges.",
+      },
+      {
+        title: "HEALTHY",
+        description: "The service remains responsive with no failure propagation.",
+      },
+      {
+        title: "HEALTHY",
+        description: "Connection pressure and request latency remain controlled.",
+      },
+      {
+        title: "HEALTHY",
+        description: "The simulated system completed without a detected failure.",
+      },
+    ],
+
     dns_failure: [
       {
         title: "HEALTHY",
@@ -132,12 +152,16 @@ function ReplayPage({
 
   const messages =
     replayMessages[replay.failure] ||
+    replayMessages.healthy ||
     replayMessages.db_lock_contention;
 
   const status =
     messages[
       Math.min(replayStep, messages.length - 1)
     ];
+  const isRecoveryState =
+    replay.recovery_applied &&
+    replayStep === replay.timeline.length - 1;
 
   return (
     <div className="app">
@@ -145,7 +169,11 @@ function ReplayPage({
       <header className="header">
         <div>
           <h1>PRISM</h1>
-          <p>Failure Replay</p>
+          <p>
+            {isRealReplay
+              ? "Real Investigation Replay"
+              : "Simulated Failure Replay"}
+          </p>
         </div>
 
         <div className="status">
@@ -168,8 +196,9 @@ function ReplayPage({
           <h2>Failure Replay</h2>
 
           <p>
-            Replay how the failure propagated through the
-            system over successive states.
+            {isRealReplay
+              ? "Review the exact diagnostic evidence collected from the target."
+              : `Replay how ${String(replay.failure).replaceAll("_", " ")} propagated through the system.`}
           </p>
 
         </section>
@@ -208,44 +237,64 @@ function ReplayPage({
             </div>
 
             <div className="replay-status">
-
-              <strong>{status.title}</strong>
+              <strong>
+                {isRealReplay
+                  ? currentState.diagnostic.toUpperCase()
+                  : isRecoveryState
+                  ? "RECOVERED"
+                  : String(replay.failure).replaceAll("_", " ").toUpperCase()}
+              </strong>
 
               <span>
-                {status.description}
+                {isRealReplay
+                  ? currentState.success
+                    ? "Diagnostic passed for this live snapshot."
+                    : currentState.error || "Diagnostic failed for this live snapshot."
+                  : isRecoveryState
+                  ? "Recovery restored normal capacity, transaction flow, and latency."
+                  : status.description}
               </span>
-
             </div>
 
             <div className="replay-metrics">
+              {isRealReplay ? (
+                Object.entries(currentState.metrics || {}).map(
+                  ([name, value]) => (
+                    <div key={name}>
+                      <span>{name.replaceAll("_", " ")}</span>
+                      <strong>
+                        {Array.isArray(value)
+                          ? value.join(", ")
+                          : String(value ?? "—")}
+                      </strong>
+                    </div>
+                  )
+                )
+              ) : (
+                <>
+                  <div>
+                    <span>REQUEST LATENCY</span>
+                    <strong>{currentState.request_latency_ms} ms</strong>
+                  </div>
 
-              <div>
-                <span>REQUEST LATENCY</span>
-                <strong>
-                  {currentState.request_latency_ms} ms
-                </strong>
-              </div>
+                  <div>
+                    <span>LOCK WAIT</span>
+                    <strong>{currentState.lock_wait_ms} ms</strong>
+                  </div>
 
-              <div>
-                <span>LOCK WAIT</span>
-                <strong>
-                  {currentState.lock_wait_ms} ms
-                </strong>
-              </div>
+                  <div>
+                    <span>WAITING TRANSACTIONS</span>
+                    <strong>{currentState.waiting_transactions}</strong>
+                  </div>
 
-              <div>
-                <span>WAITING TRANSACTIONS</span>
-                <strong>
-                  {currentState.waiting_transactions}
-                </strong>
-              </div>
-
-              <div>
-                <span>CONNECTION POOL</span>
-                <strong>
-                  {currentState.connection_pool_usage_percent}%
-                </strong>
-              </div>
+                  <div>
+                    <span>CONNECTION POOL</span>
+                    <strong>
+                      {currentState.connection_pool_usage_percent}%
+                    </strong>
+                  </div>
+                </>
+              )}
 
             </div>
 

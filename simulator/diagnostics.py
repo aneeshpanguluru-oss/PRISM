@@ -61,6 +61,15 @@ def simulate_ping(target: str, failure=None) -> DiagnosticResult:
 
 
 def simulate_http(target: str, failure=None) -> DiagnosticResult:
+    if failure == "network_failure":
+        return DiagnosticResult(
+            diagnostic="http",
+            target=target,
+            success=False,
+            metrics={},
+            error="Connection error: simulated network failure prevented the HTTP request",
+        )
+
     if failure == "db_lock_contention":
         return DiagnosticResult(
             diagnostic="http",

@@ -13,6 +13,15 @@ function App() {
   const [replay, setReplay] = useState(null);
   const [replayStep, setReplayStep] = useState(0);
   const [replaying, setReplaying] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+
+  const formatDiagnosis = (diagnosis) => {
+    if (mode === "real" && diagnosis === "network_latency") {
+      return "client / network-path latency";
+    }
+
+    return diagnosis.replaceAll("_", " ");
+  };
 
   const getTimelineStatus = (test) => {
     const evidence = report?.evidence?.find(
@@ -105,6 +114,27 @@ function App() {
   const startReplay = async () => {
     if (!report) return;
 
+    // A real investigation must replay the evidence already collected. Running
+    // the diagnostics a second time could produce a different network snapshot.
+    if (mode === "real") {
+      setReplay({
+        mode: "real",
+        target: report.target,
+        final_diagnosis: report.final_diagnosis,
+        reasoning: report.reasoning,
+        timeline: report.evidence.map((result, index) => ({
+          step: index,
+          diagnostic: result.diagnostic,
+          success: result.success,
+          metrics: result.metrics,
+          error: result.error,
+        })),
+      });
+      setReplayStep(0);
+      setShowReplay(true);
+      return;
+    }
+
     setReplaying(true);
     setReplay(null);
     setReplayStep(0);
@@ -134,11 +164,51 @@ function App() {
 
       setReplay(data);
       setReplayStep(0);
+      setShowReplay(true);
     } catch (err) {
       console.error("Replay error:", err);
       setError(err.message);
     } finally {
       setReplaying(false);
+    }
+  };
+
+  const startRecovery = async () => {
+    if (!report) return;
+
+    setRecovering(true);
+    setError("");
+
+    try {
+      const response = await fetch(
+        "http://127.0.0.1:8000/recover/simulated",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            target: report.target,
+            failure: scenario === "healthy" ? null : scenario,
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          `Recovery backend returned HTTP ${response.status}`
+        );
+      }
+
+      const data = await response.json();
+      setReplay(data);
+      setReplayStep(data.timeline.length - 1);
+      setShowReplay(true);
+    } catch (err) {
+      console.error("Recovery error:", err);
+      setError(err.message);
+    } finally {
+      setRecovering(false);
     }
   };
 
@@ -172,8 +242,9 @@ function App() {
           <h2>Investigate a Network Target</h2>
 
           <p>
-            PRISM adaptively selects diagnostic tests based on
-            evidence, competing hypotheses, and test cost.
+            {mode === "real"
+              ? "Real mode measures the path from this computer to the target; it cannot by itself prove a target-side fault."
+              : "PRISM adaptively selects diagnostic tests based on evidence, competing hypotheses, and test cost."}
           </p>
 
           <div className="target-box">
@@ -278,7 +349,7 @@ function App() {
                 </span>
 
                 <h4>
-                  {report.final_diagnosis.replaceAll("_", " ")}
+                  {formatDiagnosis(report.final_diagnosis)}
                 </h4>
 
                 <p>{report.reasoning}</p>
@@ -311,18 +382,27 @@ function App() {
                   </div>
                 </div>
 
-                {mode === "simulated" && (
+                <button
+                  className="replay-button"
+                  onClick={startReplay}
+                  disabled={replaying}
+                >
+                  {replaying
+                    ? "Preparing Replay..."
+                    : mode === "real"
+                    ? "Replay Investigation"
+                    : "Replay Failure"}
+                </button>
+
+                {mode === "simulated" && scenario !== "healthy" && (
                   <button
                     className="replay-button"
-                    onClick={async () => {
-                      await startReplay();
-                      setShowReplay(true);
-                    }}
-                    disabled={replaying}
+                    onClick={startRecovery}
+                    disabled={recovering}
                   >
-                    {replaying
-                      ? "Preparing Replay..."
-                      : "Replay Failure"}
+                    {recovering
+                      ? "Simulating Recovery..."
+                      : "Simulate Recovery"}
                   </button>
                 )}
               </div>
@@ -568,8 +648,7 @@ function App() {
 
                         <span className="timeline-diagnosis">
                           {report.final_diagnosis.replaceAll(
-                            "_",
-                            " "
+                            "_", " "
                           )}
                         </span>
                       </div>

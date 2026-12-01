@@ -386,6 +386,16 @@ Running the Backend
 
 From the project root:
 
+Optional: configure the PostgreSQL connection used by real database checks.
+If unset, PRISM uses the local development default
+`dbname=prism user=postgres host=localhost port=5432`.
+
+PowerShell:
+
+```
+$env:PRISM_DB_DSN = "postgresql://username:password@hostname:5432/database_name"
+```
+
 .env\Scripts\Activate.ps1
 
 Then:

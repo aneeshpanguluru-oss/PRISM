@@ -1,20 +1,25 @@
+import os
+
 import psycopg
 
 from backend.models.schema import DiagnosticResult
 
 
+DEFAULT_DATABASE_DSN = "dbname=prism user=postgres host=localhost port=5432"
+
+
 def check_database(target: str) -> DiagnosticResult:
     """
-    Inspect the local PostgreSQL database for active lock contention.
+    Inspect a PostgreSQL database for active lock contention.
 
     Returns real PostgreSQL evidence that can be consumed by PRISM's
-    investigation engine.
+    investigation engine. Configure the connection with PRISM_DB_DSN.
     """
 
     try:
-        with psycopg.connect(
-            "dbname=prism user=postgres host=localhost port=5432"
-        ) as conn:
+        database_dsn = os.getenv("PRISM_DB_DSN", DEFAULT_DATABASE_DSN)
+
+        with psycopg.connect(database_dsn) as conn:
 
             with conn.cursor() as cur:
                 cur.execute(
@@ -27,7 +32,7 @@ def check_database(target: str) -> DiagnosticResult:
                             WHERE state = 'active'
                         ) AS active_sessions
                     FROM pg_stat_activity
-                    WHERE datname = 'prism';
+                    WHERE datname = current_database();
                     """
                 )
 
@@ -44,7 +49,7 @@ def check_database(target: str) -> DiagnosticResult:
                             EPOCH FROM (clock_timestamp() - xact_start)
                         ) * 1000
                     FROM pg_stat_activity
-                    WHERE datname = 'prism'
+                    WHERE datname = current_database()
                       AND wait_event_type = 'Lock'
                       AND xact_start IS NOT NULL
                     ORDER BY xact_start
