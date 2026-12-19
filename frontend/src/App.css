@@ -918,3 +918,30 @@ input {
   opacity: 0.5;
   font-size: 14px;
 }
+
+.real-recovery-guidance {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid rgba(120, 170, 255, 0.3);
+  border-radius: 8px;
+  background: rgba(80, 120, 210, 0.08);
+  text-align: left;
+}
+
+.real-recovery-guidance h5 {
+  margin: 8px 0;
+  font-size: 16px;
+}
+
+.real-recovery-guidance ul {
+  margin: 10px 0;
+  padding-left: 20px;
+}
+
+.real-recovery-guidance li,
+.real-recovery-guidance p {
+  margin: 7px 0;
+  color: rgba(225, 234, 255, 0.82);
+  font-size: 13px;
+  line-height: 1.5;
+}

@@ -14,6 +14,7 @@ function App() {
   const [replayStep, setReplayStep] = useState(0);
   const [replaying, setReplaying] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [showRealRecovery, setShowRealRecovery] = useState(false);
 
   const formatDiagnosis = (diagnosis) => {
     if (mode === "real" && diagnosis === "network_latency") {
@@ -21,6 +22,61 @@ function App() {
     }
 
     return diagnosis.replaceAll("_", " ");
+  };
+
+  const getRealRecoveryGuidance = (diagnosis) => {
+    const guidance = {
+      dns_failure: {
+        title: "Restore name resolution",
+        steps: [
+          "Verify the configured DNS resolver and its network reachability.",
+          "Check the domain record, then clear the local DNS cache if needed.",
+        ],
+      },
+      network_connectivity: {
+        title: "Restore network connectivity",
+        steps: [
+          "Check the local link, VPN, firewall rules, and route to the target.",
+          "Confirm that the target network allows the required protocol and port.",
+        ],
+      },
+      network_latency: {
+        title: "Reduce path latency",
+        steps: [
+          "Check the local Wi-Fi or wired link before treating this as a target issue.",
+          "Compare the result from another network or monitoring location.",
+        ],
+      },
+      service_or_http_failure: {
+        title: "Restore application availability",
+        steps: [
+          "Review service health, deployment status, and application logs.",
+          "Restart or roll back the service only through your approved operational process.",
+        ],
+      },
+      db_connection_exhaustion: {
+        title: "Relieve database connection pressure",
+        steps: [
+          "Inspect active sessions and connection-pool limits.",
+          "Close or scale connections through the approved database runbook.",
+        ],
+      },
+      db_lock_contention: {
+        title: "Resolve database lock contention",
+        steps: [
+          "Inspect blocking and waiting transactions before taking action.",
+          "Resolve the blocker through the approved database runbook, then recheck.",
+        ],
+      },
+      healthy: {
+        title: "No recovery action is indicated",
+        steps: [
+          "The current checks passed. Continue monitoring if the issue is intermittent.",
+        ],
+      },
+    };
+
+    return guidance[diagnosis] || guidance.healthy;
   };
 
   const getTimelineStatus = (test) => {
@@ -75,6 +131,7 @@ function App() {
     setLoading(true);
     setError("");
     setReport(null);
+    setShowRealRecovery(false);
 
     try {
       const response = await fetch(
@@ -404,6 +461,55 @@ function App() {
                       ? "Simulating Recovery..."
                       : "Simulate Recovery"}
                   </button>
+                )}
+
+                {mode === "real" && (
+                  <>
+                    <button
+                      className="replay-button"
+                      onClick={() => setShowRealRecovery((visible) => !visible)}
+                    >
+                      {showRealRecovery
+                        ? "Hide Recovery Guidance"
+                        : "Show Recovery Guidance"}
+                    </button>
+
+                    {showRealRecovery && (
+                      <div className="real-recovery-guidance">
+                        <span className="result-label">
+                          SAFE RECOVERY GUIDANCE
+                        </span>
+
+                        <h5>
+                          {getRealRecoveryGuidance(report.final_diagnosis).title}
+                        </h5>
+
+                        <ul>
+                          {getRealRecoveryGuidance(
+                            report.final_diagnosis
+                          ).steps.map((step) => (
+                            <li key={step}>{step}</li>
+                          ))}
+                        </ul>
+
+                        <p>
+                          PRISM does not make changes to live systems. Apply
+                          approved remediation yourself, then re-run the
+                          investigation to verify the result.
+                        </p>
+
+                        <button
+                          className="replay-button"
+                          onClick={startInvestigation}
+                          disabled={loading}
+                        >
+                          {loading
+                            ? "Rechecking..."
+                            : "Re-run Investigation"}
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
