@@ -1,0 +1,4 @@
+172.30.0.10 healthy.prism.test
+172.30.0.10 http-failure.prism.test
+172.30.0.10 high-latency.prism.test
+172.30.0.250 network-failure.prism.test

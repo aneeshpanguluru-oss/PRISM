@@ -1,4 +1,6 @@
 from urllib.parse import urlparse
+from datetime import datetime, timezone
+from uuid import uuid4
 
 from simulator.diagnostics import (
     simulate_dns,
@@ -17,6 +19,12 @@ from backend.models.schema import DiagnosticResult, InvestigationReport
 from backend.engine.hypotheses import Hypothesis, INITIAL_HYPOTHESES
 from backend.engine.decision import calculate_test_value
 from backend.engine.costs import get_test_cost
+from backend.telemetry import (
+    FeatureExtractor,
+    TelemetryObservation,
+    persist_observation_if_enabled,
+)
+from backend.ml.model import MLPredictor
 
 
 class Investigator:
@@ -34,6 +42,9 @@ class Investigator:
         ]
 
         self.investigation_trace: list[dict] = []
+        self.investigation_id = ""
+        self.investigation_source = "real"
+        self.ml_predictor = MLPredictor.from_environment()
 
     def add_evidence(self, result: DiagnosticResult):
         self.evidence.append(result)
@@ -306,7 +317,7 @@ class Investigator:
                     f"Connection pool usage reached {pool_usage}%."
                 )
 
-        return InvestigationReport(
+        report = InvestigationReport(
             target=target,
             tests_executed=[
                 result.diagnostic
@@ -326,6 +337,49 @@ class Investigator:
             investigation_trace=self.investigation_trace
         )
 
+        self._attach_ml_contribution(report)
+
+        self._persist_telemetry(report)
+
+        return report
+
+    def _attach_ml_contribution(self, report: InvestigationReport):
+        """Expose optional probabilities; never override diagnostic rule evidence."""
+
+        if self.ml_predictor is None:
+            return
+
+        try:
+            contribution = self.ml_predictor.predict(
+                FeatureExtractor().extract(self.evidence).model_dump()
+            )
+        except Exception:
+            return
+
+        contribution["used_as_supplementary_evidence"] = not contribution[
+            "abstained"
+        ]
+        contribution["rule_engine_final_diagnosis"] = report.final_diagnosis
+        report.ml_contribution = contribution
+
+    def _persist_telemetry(self, report: InvestigationReport):
+        """Persist an anonymized observation only when telemetry is enabled."""
+
+        observation = TelemetryObservation(
+            observation_id=str(uuid4()),
+            investigation_id=self.investigation_id,
+            observed_at=datetime.now(timezone.utc),
+            investigation_source=self.investigation_source,
+            engine_predicted_diagnosis=report.final_diagnosis,
+            # This field is deliberately left empty. Verified labels must come
+            # from an independent incident-review workflow in a later phase.
+            verified_incident_label=None,
+            label_source="unverified",
+            features=FeatureExtractor().extract(self.evidence),
+        )
+
+        persist_observation_if_enabled(observation)
+
     def reset(self):
         self.evidence = []
 
@@ -339,6 +393,7 @@ class Investigator:
         ]
 
         self.investigation_trace = []
+        self.investigation_id = str(uuid4())
 
     def should_stop(self) -> bool:
         if not self.evidence:
@@ -504,6 +559,7 @@ class Investigator:
     ) -> InvestigationReport:
 
         self.reset()
+        self.investigation_source = "real"
 
         is_database = self._is_database_target(target)
 
@@ -547,6 +603,7 @@ class Investigator:
     ) -> InvestigationReport:
 
         self.reset()
+        self.investigation_source = "simulated"
 
         system_states = simulate_system(failure)
 

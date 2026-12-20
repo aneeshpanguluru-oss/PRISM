@@ -34,3 +34,11 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+
+# Local telemetry observations
+data/*.sqlite3
+data/*.sqlite
+data/experiments/
+data/campaigns/
+data/workflows/
+data/ml_export/

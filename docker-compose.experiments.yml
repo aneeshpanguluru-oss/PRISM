@@ -1,0 +1,121 @@
+name: prism-experiments
+
+services:
+  dns:
+    build:
+      context: .
+      dockerfile: docker/dns.Dockerfile
+    command: -conf /etc/coredns/Corefile
+    volumes:
+      - ./docker/dns/Corefile:/etc/coredns/Corefile:ro
+      - ./docker/dns/hosts:/etc/coredns/hosts:ro
+    networks:
+      prism_experiment_net:
+        ipv4_address: 172.30.0.53
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8080/health && dig +short @127.0.0.1 healthy.prism.test A | grep -qx '172.30.0.10'"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+      start_period: 5s
+
+  http-service:
+    build:
+      context: .
+      dockerfile: docker/http-service.Dockerfile
+    networks:
+      prism_experiment_net:
+        ipv4_address: 172.30.0.10
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+      start_period: 3s
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: prism
+      POSTGRES_USER: prism
+      POSTGRES_PASSWORD: prism-local-only
+    volumes:
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      prism_experiment_net:
+        ipv4_address: 172.30.0.20
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prism -d prism"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  lock-holder:
+    build:
+      context: .
+      dockerfile: docker/probe.Dockerfile
+    command: python docker/lock_holder.py
+    environment:
+      PRISM_DB_DSN: postgresql://prism:prism-local-only@postgres:5432/prism
+      PRISM_LOCK_HOLD_TIMEOUT_SECONDS: 90
+    volumes:
+      - prism_experiment_state:/state
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["lock-contention"]
+    networks:
+      - prism_experiment_net
+
+  lock-waiter:
+    build:
+      context: .
+      dockerfile: docker/probe.Dockerfile
+    command: python docker/lock_waiter.py
+    environment:
+      PRISM_DB_DSN: postgresql://prism:prism-local-only@postgres:5432/prism
+      PRISM_LOCK_WAIT_TIMEOUT_SECONDS: 90
+    volumes:
+      - prism_experiment_state:/state
+    depends_on:
+      lock-holder:
+        condition: service_started
+    profiles: ["lock-contention"]
+    networks:
+      - prism_experiment_net
+
+  controller:
+    build:
+      context: .
+      dockerfile: docker/probe.Dockerfile
+    command: python -m backend.experiments.docker_controller
+    environment:
+      PRISM_TELEMETRY_DB_PATH: /workspace/data/prism_telemetry.sqlite3
+      PRISM_DB_DSN: postgresql://prism:prism-local-only@postgres:5432/prism
+      PRISM_EXPERIMENT_SCENARIO: baseline
+      PRISM_LOCK_SYNC_TIMEOUT_SECONDS: 30
+    volumes:
+      - ./data:/workspace/data
+    depends_on:
+      dns:
+        condition: service_healthy
+      http-service:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    profiles: ["manual"]
+    dns:
+      - 172.30.0.53
+    networks:
+      - prism_experiment_net
+
+networks:
+  prism_experiment_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  prism_experiment_state:

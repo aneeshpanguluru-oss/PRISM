@@ -1,0 +1,2 @@
+# Optional offline ML tooling. PRISM operates normally without this extra.
+scikit-learn==1.6.1

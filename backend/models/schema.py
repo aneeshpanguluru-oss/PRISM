@@ -27,3 +27,6 @@ class InvestigationReport(BaseModel):
     investigation_trace: list[dict[str, Any]] = []
 
     system_timeline: list[dict[str, Any]] = []
+
+    # Additive, optional ML metadata. Existing rule-engine fields remain authoritative.
+    ml_contribution: Optional[dict[str, Any]] = None

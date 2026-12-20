@@ -396,6 +396,119 @@ PowerShell:
 $env:PRISM_DB_DSN = "postgresql://username:password@hostname:5432/database_name"
 ```
 
+Optional: persist anonymized, local feature observations for future ML work.
+This is disabled by default. Stored observations contain aggregate diagnostic
+features and engine predictions, but never raw targets, URLs, DSNs, or errors.
+
+```powershell
+$env:PRISM_TELEMETRY_ENABLED = "true"
+$env:PRISM_TELEMETRY_DB_PATH = "C:\path\to\prism_telemetry.sqlite3"
+```
+
+If `PRISM_TELEMETRY_DB_PATH` is not set, PRISM writes to
+`data/prism_telemetry.sqlite3` under the project root. A verified incident label
+is intentionally not assigned during an investigation; it must be added later
+by an independent review process.
+
+### Controlled collection infrastructure
+
+PRISM includes an internal `CollectionRunner` for future local, controlled
+experiments. It directly invokes the existing DNS, ping, HTTP, and optional
+database collectors; it does not invoke or alter the adaptive diagnosis engine.
+Controlled observations are recorded with the
+`controlled_experiment` source, allow at most ten rounds per session, require
+a 30-second minimum gap between rounds, use four ping probes, and do not assign
+verified labels automatically. No API endpoint starts collection and no
+collection runs until a future experiment tool explicitly invokes the runner.
+
+### Controlled Docker experiments
+
+`docker-compose.experiments.yml` defines a disposable, internal Docker network
+with no published host ports. It contains a local CoreDNS server, a deterministic
+HTTP service, a disposable PostgreSQL database, and an explicit experiment
+controller. PRISM startup never runs this environment.
+
+From PowerShell, run one scenario explicitly:
+
+```powershell
+cd C:\C2C
+.\scripts\run-controlled-experiment.ps1 -Scenario baseline
+```
+
+Supported scenarios are `baseline`, `dns_failure`, `network_failure`,
+`http_failure`, `high_latency`, and `db_lock_contention`.
+
+The script starts only the dedicated Docker services, invokes the controller
+once, then always runs `docker compose down -v --remove-orphans`. The controller
+independently validates the configured condition before it writes telemetry. A
+failed validation exits without creating a verified label or telemetry row.
+The database-lock scenario runs a disposable lock holder and waiter against the
+Compose PostgreSQL container only.
+
+To stop an interrupted run manually:
+
+```powershell
+docker compose -f C:\C2C\docker-compose.experiments.yml down -v --remove-orphans
+```
+
+### Multi-session controlled collection
+
+Campaigns are explicit, sequential commands. They use only the disposable
+Docker environment, never use host networking or published ports, and do not
+run when PRISM starts. Each campaign session gets a new UUID; a session has at
+most ten rounds and rounds remain at least 30 seconds apart. A failed validated
+experiment never creates a verified observation.
+
+Start a small campaign (example: two independently initialized healthy
+sessions, each with two bounded rounds):
+
+```powershell
+cd C:\C2C
+.\venv\Scripts\python.exe .\scripts\run-collection-campaign.py --scenario baseline --sessions 2 --rounds 2
+```
+
+Resume an interrupted campaign using the printed campaign ID:
+
+```powershell
+.\venv\Scripts\python.exe .\scripts\run-collection-campaign.py --resume <campaign-id>
+```
+
+Inspect progress, which reports observations separately from independent
+sessions and includes the latest dataset manifest when available:
+
+```powershell
+.\venv\Scripts\python.exe .\scripts\run-collection-campaign.py --progress
+```
+
+Export verified controlled telemetry after a batch and inspect its SHA-256:
+
+```powershell
+.\venv\Scripts\python.exe .\scripts\export-ml-dataset.py --database .\data\prism_telemetry.sqlite3 --output .\data\ml_export
+Get-Content .\data\ml_export\ml_dataset_manifest.json
+```
+
+The `high_latency` profile represents controlled server-side HTTP delay and is
+canonically labelled `application_latency`; it is not a network-path latency
+experiment. Campaign data is for research collection only; PRISM does not
+train or deploy a model automatically.
+
+### Unified all-scenario collection
+
+The unified command runs the six scenarios sequentially, exports and verifies
+the dataset after each successful scenario, and stops at the first failed
+round. It delegates every round to the existing isolated runner, so validation,
+manifest provenance, bounded probes, and Docker cleanup are unchanged.
+
+Run a small pilot only when you are ready to create observations:
+
+```powershell
+cd C:\C2C
+.\venv\Scripts\python.exe .\scripts\run-unified-collection.py --sessions 2 --rounds 2
+```
+
+This creates 12 independently initialized sessions and up to 24 observations.
+It does not run automatically and does not train or deploy a model.
+
 .env\Scripts\Activate.ps1
 
 Then:

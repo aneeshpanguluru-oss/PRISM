@@ -1,0 +1,6 @@
+.:53 {
+    health :8080
+    # This plugin is authoritative for the isolated experiment namespace:
+    # declared records resolve, while undeclared names return NXDOMAIN.
+    hosts /etc/coredns/hosts
+}
